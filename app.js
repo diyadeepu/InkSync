@@ -1,6 +1,14 @@
 // State
 let uploadedFiles = [];
-let currentNoteData = null; // { title, blocks: [{ type: 'paragraph'|'bullets'|'diagram', content, items, svg, caption }], typos: [{ id, original, suggestion, reason, status: 'pending'|'accepted'|'rejected' }] }
+let currentNoteData = null; // { title, blocks: [{ type: 'paragraph'|'bullets'|'diagram', content, items, mermaid, svg, caption }], typos: [{ id, original, suggestion, reason, status: 'pending'|'accepted'|'rejected' }] }
+
+if (typeof mermaid !== 'undefined') {
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: 'default',
+    flowchart: { htmlLabels: false, curve: 'basis', nodeSpacing: 40, rankSpacing: 45 }
+  });
+}
 
 // DOM Elements
 const dropzone = document.getElementById('dropzone');
@@ -180,8 +188,8 @@ sampleBtn.onclick = () => {
         { id: 3, original: 'Condensashun', suggestion: 'Condensation', reason: 'Phonetic spelling error', status: 'pending' }
       ]
     };
-    renderReviewUI();
     switchStep(2);
+    renderReviewUI();
   }, 1500);
 };
 
@@ -217,8 +225,8 @@ scanBtn.onclick = async () => {
     }));
 
     currentNoteData = parsed;
-    renderReviewUI();
     switchStep(2);
+    renderReviewUI();
   } catch (err) {
     alert('Error scanning notes: ' + err.message);
     switchStep(1);
@@ -317,6 +325,23 @@ function applyTyposToText(text, forExport = false) {
   return result;
 }
 
+// Plain-text typo replacement for Mermaid diagrams (avoids injecting HTML spans into Mermaid syntax)
+function applyAcceptedTyposPlain(text) {
+  let result = text;
+  currentNoteData.typos.forEach((typo) => {
+    if (typo.status !== 'accepted') return;
+    const regex = new RegExp(`(?<!\\w)${escapeRegExp(typo.original)}(?!\\w)`, 'gi');
+    result = result.replace(regex, (match) => {
+      let replacement = typo.suggestion;
+      if (match[0] === match[0].toUpperCase() && replacement[0]) {
+        replacement = replacement[0].toUpperCase() + replacement.slice(1);
+      }
+      return replacement;
+    });
+  });
+  return result;
+}
+
 function renderDocumentHTML(forExport = false) {
   let html = `<h3>${currentNoteData.title}</h3>`;
   currentNoteData.blocks.forEach((block) => {
@@ -329,19 +354,42 @@ function renderDocumentHTML(forExport = false) {
       });
       html += '</ul>';
     } else if (block.type === 'diagram') {
-      html += `
-        <div class="diagram-container">
-          ${block.svg}
-          ${block.caption ? `<div class="diagram-caption">${block.caption}</div>` : ''}
-        </div>
-      `;
+      if (block.mermaid) {
+        const diagramCode = applyAcceptedTyposPlain(block.mermaid);
+        html += `
+          <div class="diagram-container">
+            <div class="mermaid">${diagramCode}</div>
+            ${block.caption ? `<div class="diagram-caption">${block.caption}</div>` : ''}
+          </div>
+        `;
+      } else if (block.svg) {
+        html += `
+          <div class="diagram-container">
+            ${block.svg}
+            ${block.caption ? `<div class="diagram-caption">${block.caption}</div>` : ''}
+          </div>
+        `;
+      }
     }
   });
   return html;
 }
 
+async function renderMermaidDiagrams(container) {
+  if (typeof mermaid === 'undefined') return;
+  const nodes = container.querySelectorAll('.mermaid');
+  if (nodes.length === 0) return;
+
+  try {
+    await mermaid.run({ nodes });
+  } catch (err) {
+    console.error('Mermaid render error:', err);
+  }
+}
+
 function renderReviewUI() {
   reviewDocumentContent.innerHTML = renderDocumentHTML(false);
+  renderMermaidDiagrams(reviewDocumentContent);
 
   const pendingCount = currentNoteData.typos.filter((t) => t.status === 'pending').length;
   typoCountBadge.textContent = pendingCount;
@@ -392,11 +440,15 @@ acceptAllBtn.onclick = () => {
 
 // Export & PDF Download
 toExportBtn.onclick = () => {
-  pdfContent.innerHTML = renderDocumentHTML(true);
   switchStep(3);
+  pdfContent.innerHTML = renderDocumentHTML(true);
+  renderMermaidDiagrams(pdfContent);
 };
 
-backToReviewBtn.onclick = () => switchStep(2);
+backToReviewBtn.onclick = () => {
+  switchStep(2);
+  renderReviewUI();
+};
 
 downloadPdfBtn.onclick = () => {
   const opt = {

@@ -16,7 +16,11 @@ exports.handler = async (event) => {
 
     const prompt = `You are a precise handwritten notes digitizer.
 Transcribe the attached handwritten note image(s) faithfully, keeping the exact structure, headings, bullet points, and wording (including any spelling mistakes the writer made).
-If there are any hand-drawn diagrams, recreate them accurately as clean inline SVG code (with explicit width/height and readable labels).
+
+For diagrams:
+- If the diagram is a flowchart, activity diagram, swimlane diagram, sequence diagram, or tree: output clean, valid Mermaid.js syntax inside a "mermaid" field (use "flowchart TD", wrap labels in double quotes like A["Validate LKP inputs"], use subgraphs for columns/swimlanes, and verify every arrow and yes/no branch matches the drawing).
+- Only use "svg" for freehand drawings (like biology sketches or geometry) that Mermaid cannot represent.
+
 Also identify every spelling mistake or typo found in the original handwriting.
 
 Return ONLY valid JSON in this exact schema (no markdown code fences):
@@ -25,7 +29,7 @@ Return ONLY valid JSON in this exact schema (no markdown code fences):
   "blocks": [
     { "type": "paragraph", "content": "exact transcribed text..." },
     { "type": "bullets", "items": ["bullet 1", "bullet 2"] },
-    { "type": "diagram", "caption": "Diagram label", "svg": "<svg ...>...</svg>" }
+    { "type": "diagram", "caption": "Diagram label", "mermaid": "flowchart TD\\n  A[\\"Start\\"] --> B[\\"End\\"]" }
   ],
   "typos": [
     { "id": 1, "original": "refferred", "suggestion": "referred", "reason": "Spelling mistake" }
