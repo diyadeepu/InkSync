@@ -82,12 +82,33 @@ dropzone.addEventListener('drop', (e) => {
 
 fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
 
-function handleFiles(files) {
-  Array.from(files).forEach((file) => {
-    if (file.type.startsWith('image/')) {
+async function handleFiles(files) {
+  for (const file of Array.from(files)) {
+    const isHeic =
+      file.type === 'image/heic' ||
+      file.type === 'image/heif' ||
+      /\.heic$|\.heif$/i.test(file.name);
+
+    if (isHeic && typeof heic2any !== 'undefined') {
+      try {
+        const convertedBlob = await heic2any({
+          blob: file,
+          toType: 'image/jpeg',
+          quality: 0.85
+        });
+        const jpegFile = new File(
+          [Array.isArray(convertedBlob) ? convertedBlob[0] : convertedBlob],
+          file.name.replace(/\.heic$|\.heif$/i, '.jpg'),
+          { type: 'image/jpeg' }
+        );
+        uploadedFiles.push(jpegFile);
+      } catch {
+        uploadedFiles.push(file);
+      }
+    } else if (file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(file.name)) {
       uploadedFiles.push(file);
     }
-  });
+  }
   renderFileList();
 }
 
@@ -204,9 +225,24 @@ scanBtn.onclick = async () => {
   }
 };
 
-// Compresses & resizes large phone photos before sending to Netlify
+// Compresses & resizes large phone photos, with a FileReader fallback
 function fileToGenerativePart(file) {
   return new Promise((resolve, reject) => {
+    const fallbackRead = () => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const base64Data = reader.result.split(',')[1];
+        resolve({
+          inline_data: {
+            mime_type: file.type || 'image/jpeg',
+            data: base64Data
+          }
+        });
+      };
+      reader.onerror = () => reject(new Error('Could not read image file.'));
+      reader.readAsDataURL(file);
+    };
+
     const img = new Image();
     const url = URL.createObjectURL(file);
 
@@ -244,7 +280,7 @@ function fileToGenerativePart(file) {
 
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('Could not read image file.'));
+      fallbackRead();
     };
 
     img.src = url;
