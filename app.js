@@ -355,10 +355,13 @@ function renderDocumentHTML(forExport = false) {
       html += '</ul>';
     } else if (block.type === 'diagram') {
       if (block.mermaid) {
-        const diagramCode = applyAcceptedTyposPlain(block.mermaid);
+        const diagramCode = applyAcceptedTyposPlain(block.mermaid)
+          .replace(/^```mermaid\s*/i, '')
+          .replace(/```$/g, '')
+          .trim();
         html += `
           <div class="diagram-container">
-            <div class="mermaid">${diagramCode}</div>
+            <div class="mermaid-target" data-code="${encodeURIComponent(diagramCode)}"></div>
             ${block.caption ? `<div class="diagram-caption">${block.caption}</div>` : ''}
           </div>
         `;
@@ -377,13 +380,24 @@ function renderDocumentHTML(forExport = false) {
 
 async function renderMermaidDiagrams(container) {
   if (typeof mermaid === 'undefined') return;
-  const nodes = container.querySelectorAll('.mermaid');
-  if (nodes.length === 0) return;
+  const targets = container.querySelectorAll('.mermaid-target');
 
-  try {
-    await mermaid.run({ nodes });
-  } catch (err) {
-    console.error('Mermaid render error:', err);
+  for (let i = 0; i < targets.length; i++) {
+    const el = targets[i];
+    const code = decodeURIComponent(el.dataset.code || '');
+    const uniqueId = `mermaid-svg-${Date.now()}-${i}`;
+    try {
+      const { svg } = await mermaid.render(uniqueId, code);
+      el.innerHTML = svg;
+      const svgEl = el.querySelector('svg');
+      if (svgEl) {
+        svgEl.style.maxWidth = '100%';
+        svgEl.style.height = 'auto';
+      }
+    } catch (err) {
+      console.error('Mermaid render error:', err, '\nCode:\n', code);
+      el.innerHTML = `<pre style="text-align:left;font-size:12px;color:#b91c1c;white-space:pre-wrap;">Diagram syntax error:\n${code}</pre>`;
+    }
   }
 }
 
