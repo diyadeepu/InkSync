@@ -342,6 +342,29 @@ function applyAcceptedTyposPlain(text) {
   return result;
 }
 
+function sanitizeMermaidCode(raw) {
+  let code = raw
+    .replace(/^```mermaid\s*/i, '')
+    .replace(/```$/g, '')
+    .trim();
+
+  // 1. Fix empty end-state circles (( )) -> (("●"))
+  code = code.replace(/\(\(\s*\)\)/g, '(("●"))');
+
+  // 2. Fix empty decision diamonds {" "} -> {"?"}
+  code = code.replace(/\{\s*"\s*"\s*\}/g, '{"?"}').replace(/\{\s*\}/g, '{"?"}');
+
+  // 3. Fix inner double quotes and raw line breaks inside ["..."] labels
+  code = code.replace(/\["([\s\S]*?)"\]/g, (match, inner) => {
+    const cleaned = inner
+      .replace(/"/g, "'")
+      .replace(/\r?\n/g, '<br/>');
+    return `["${cleaned}"]`;
+  });
+
+  return code;
+}
+
 function renderDocumentHTML(forExport = false) {
   let html = `<h3>${currentNoteData.title}</h3>`;
   currentNoteData.blocks.forEach((block) => {
@@ -355,10 +378,7 @@ function renderDocumentHTML(forExport = false) {
       html += '</ul>';
     } else if (block.type === 'diagram') {
       if (block.mermaid) {
-        const diagramCode = applyAcceptedTyposPlain(block.mermaid)
-          .replace(/^```mermaid\s*/i, '')
-          .replace(/```$/g, '')
-          .trim();
+        const diagramCode = applyAcceptedTyposPlain(block.mermaid);
         html += `
           <div class="diagram-container">
             <div class="mermaid-target" data-code="${encodeURIComponent(diagramCode)}"></div>
@@ -384,7 +404,8 @@ async function renderMermaidDiagrams(container) {
 
   for (let i = 0; i < targets.length; i++) {
     const el = targets[i];
-    const code = decodeURIComponent(el.dataset.code || '');
+    const rawCode = decodeURIComponent(el.dataset.code || '');
+    const code = sanitizeMermaidCode(rawCode);
     const uniqueId = `mermaid-svg-${Date.now()}-${i}`;
     try {
       const { svg } = await mermaid.render(uniqueId, code);
