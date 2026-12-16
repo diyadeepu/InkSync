@@ -177,7 +177,16 @@ scanBtn.onclick = async () => {
       body: JSON.stringify({ imageParts })
     });
 
-    const parsed = await response.json();
+    const responseText = await response.text();
+    let parsed;
+    try {
+      parsed = JSON.parse(responseText);
+    } catch {
+      throw new Error(
+        `Server returned an HTML error (HTTP ${response.status}). Make sure netlify/functions/scan.js is pushed to GitHub and deployed on Netlify.`
+      );
+    }
+
     if (!response.ok) throw new Error(parsed.error || 'Failed to scan notes');
 
     parsed.typos = (parsed.typos || []).map((t, i) => ({
@@ -195,20 +204,50 @@ scanBtn.onclick = async () => {
   }
 };
 
+// Compresses & resizes large phone photos before sending to Netlify
 function fileToGenerativePart(file) {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const base64Data = reader.result.split(',')[1];
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const maxDim = 1600;
+      let { width, height } = img;
+
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      const base64Data = dataUrl.split(',')[1];
+
       resolve({
         inline_data: {
-          mime_type: file.type,
+          mime_type: 'image/jpeg',
           data: base64Data
         }
       });
     };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
+
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Could not read image file.'));
+    };
+
+    img.src = url;
   });
 }
 
